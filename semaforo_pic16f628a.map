@@ -1,0 +1,102 @@
+MPLINK 4.49, Linker
+Linker Map File - Created Thu Apr 23 22:25:36 2026
+
+                                 Section Info
+                  Section       Type    Address   Location Size(Bytes)
+                ---------  ---------  ---------  ---------  ---------
+                   .org_0       code   0x000000    program   0x000000
+                   .org_1       code   0x000000    program   0x000002
+                   .org_2       code   0x000004    program   0x0001d4
+.config_2007_SEMAFORO_PIC16F628A.O       code   0x002007    program   0x000002
+
+
+
+                              Program Memory Usage 
+                               Start         End      
+                           ---------   ---------      
+                            0x000000    0x000000      
+                            0x000004    0x0000ed      
+                            0x002007    0x002007      
+            236 out of 2182 program addresses used, program memory utilization is 10%
+
+
+
+                              Symbols - Sorted by Name
+                     Name    Address   Location    Storage File                     
+                ---------  ---------  ---------  --------- ---------                
+      ativar_modo_noturno   0x0000dd    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       atualizar_contagem   0x0000c3    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                  chk_ra2   0x000074    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       ciclo_com_pedestre   0x0000b4    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+            config_timer1   0x000039    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+           executar_reset   0x0000d2    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                  fim_isr   0x000061    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+         fim_isr_restore2   0x000062    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+     iniciar_fase_amarelo   0x000089    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       iniciar_fase_verde   0x000080    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+    iniciar_fase_vermelho   0x000091    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                   inicio   0x000005    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                      isr   0x000048    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+              isr_noturno   0x000059    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+               ler_botoes   0x000067    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             loop_noturno   0x000034    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+           loop_principal   0x000024    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             noturno_liga   0x00005e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             noturno_tick   0x000060    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             proxima_fase   0x000099    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+      ra1_ja_estava_preso   0x000073    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          ra1_solto_agora   0x000070    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+      ra2_ja_estava_preso   0x00007e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          ra2_solto_agora   0x00007b    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+        recarregar_timer1   0x000041    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       registrar_pedestre   0x0000ba    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          reiniciar_verde   0x0000b5    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+        sair_modo_noturno   0x0000e3    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          salvar_ra1_zero   0x000073    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          salvar_ra2_zero   0x00007e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+    sem_extensao_vermelho   0x0000aa    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+transicao_amarelo_vermelho   0x0000a4    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+  transicao_verde_amarelo   0x0000a2    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+ transicao_vermelho_verde   0x0000ac    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+
+
+
+                              Symbols - Sorted by Address
+                     Name    Address   Location    Storage File                     
+                ---------  ---------  ---------  --------- ---------                
+                   inicio   0x000005    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+           loop_principal   0x000024    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             loop_noturno   0x000034    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+            config_timer1   0x000039    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+        recarregar_timer1   0x000041    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                      isr   0x000048    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+              isr_noturno   0x000059    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             noturno_liga   0x00005e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             noturno_tick   0x000060    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                  fim_isr   0x000061    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+         fim_isr_restore2   0x000062    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+               ler_botoes   0x000067    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          ra1_solto_agora   0x000070    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          salvar_ra1_zero   0x000073    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+      ra1_ja_estava_preso   0x000073    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+                  chk_ra2   0x000074    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          ra2_solto_agora   0x00007b    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+      ra2_ja_estava_preso   0x00007e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          salvar_ra2_zero   0x00007e    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       iniciar_fase_verde   0x000080    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+     iniciar_fase_amarelo   0x000089    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+    iniciar_fase_vermelho   0x000091    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+             proxima_fase   0x000099    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+  transicao_verde_amarelo   0x0000a2    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+transicao_amarelo_vermelho   0x0000a4    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+    sem_extensao_vermelho   0x0000aa    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+ transicao_vermelho_verde   0x0000ac    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       ciclo_com_pedestre   0x0000b4    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+          reiniciar_verde   0x0000b5    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       registrar_pedestre   0x0000ba    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+       atualizar_contagem   0x0000c3    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+           executar_reset   0x0000d2    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+      ativar_modo_noturno   0x0000dd    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+        sair_modo_noturno   0x0000e3    program     static C:\Users\lucas\Documents\trabalho SE\semaforo_pic16f628a.asm
+
+

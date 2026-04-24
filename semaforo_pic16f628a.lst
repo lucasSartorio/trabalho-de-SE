@@ -1,0 +1,984 @@
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  1
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00001 ; PORTB - Saidas:
+                      00002 ;   RB0 = LED Verde
+                      00003 ;   RB1 = LED Amarelo
+                      00004 ;   RB2 = LED Vermelho
+                      00005 ;   RB3 = Bit 0 (LSB) contagem regressiva binaria
+                      00006 ;   RB4 = Bit 1
+                      00007 ;   RB5 = Bit 2
+                      00008 ;   RB6 = Bit 3
+                      00009 ;   RB7 = Bit 4 (MSB)
+                      00010 ;
+                      00011 ; PORTA - Entradas:
+                      00012 ;   RA1 = Botao Pedestre (pull-up, ativo em 0)
+                      00013 ;   RA2 = Botao Reset    (pull-up, ativo em 0)
+                      00014 
+                      00015     LIST    p=16F628A
+                      00016     #include <p16F628A.inc>
+                      00001         LIST
+                      00002 
+                      00003 ;==========================================================================
+                      00004 ;  MPASM PIC16F628A processor include
+                      00005 ; 
+                      00006 ;  (c) Copyright 1999-2013 Microchip Technology, All rights reserved
+                      00007 ;==========================================================================
+                      00008 
+                      00385         LIST
+                      00017 
+                      00018     ; Configuracao dos fuses
+2007   3F10           00019     __CONFIG _FOSC_INTOSCIO & _WDTE_OFF & _PWRTE_ON & _MCLRE_OFF & _BOREN_OFF & _LVP_OFF & _CPD_OFF & _C
+                            P_OFF
+                      00020 
+                      00021 ; ============================================================
+                      00022 ; CONSTANTES
+                      00023 ; ============================================================
+                      00024 
+                      00025 ; Tempos em segundos (1 tick = 1s via Timer1)
+  00000009            00026 TEMPO_VERDE     EQU     9       ; 9 segundos fase verde
+  00000003            00027 TEMPO_AMARELO   EQU     3       ; 3 segundos fase amarelo
+  00000006            00028 TEMPO_VERMELHO  EQU     6       ; 6 segundos fase vermelho (normal)
+  00000009            00029 TEMPO_VERM_EXT  EQU     9       ; 9 segundos fase vermelho (com extensao)
+                      00030 
+                      00031 ; Valor de recarga do Timer1 para 500ms
+                      00032 ; Fosc = 4MHz (interno), prescaler 1:8
+                      00033 ; 500ms = 500.000 ciclos / 8 = 62.500
+                      00034 ; Recarga = 65536 - 62500 = 3036 = 0x0BDC
+  0000000B            00035 TMR1H_RELOAD    EQU     0x0B
+  000000DC            00036 TMR1L_RELOAD    EQU     0xDC
+                      00037 
+                      00038 ; Mascaras dos LEDs
+  00000001            00039 LED_VERDE       EQU     b'00000001'   ; RB0
+  00000002            00040 LED_AMARELO     EQU     b'00000010'   ; RB1
+  00000004            00041 LED_VERMELHO    EQU     b'00000100'   ; RB2
+  00000007            00042 MASK_LEDS_FASE  EQU     b'00000111'   ; RB0:RB2
+  000000F8            00043 MASK_CONTAGEM   EQU     b'11111000'   ; RB3:RB7
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  2
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00044 
+                      00045 ; Fases do semaforo
+  00000000            00046 FASE_VERDE      EQU     0
+  00000001            00047 FASE_AMARELO    EQU     1
+  00000002            00048 FASE_VERMELHO   EQU     2
+                      00049 
+                      00050 ; Ciclos para ativar modo noturno
+  00000003            00051 CICLOS_NOTURNO  EQU     3
+                      00052 
+                      00053 ; Debounce - numero de leituras para confirmar botao
+  00000005            00054 DEBOUNCE_COUNT  EQU     5
+                      00055 
+                      00056 ; ============================================================
+                      00057 ; RAM
+                      00058 ; ============================================================
+                      00059 
+                      00060     CBLOCK 0x20
+  00000020            00061         fase_atual          ; Fase atual do semaforo (0=Verde, 1=Amarelo, 2=Vermelho)
+  00000021            00062         contador_seg        ; Contador de segundos da fase atual
+  00000022            00063         flag_extensao       ; Bit0=extensao pendente, Bit1=pedestre usou neste ciclo
+  00000023            00064         flag_modo_noturno   ; Flag: modo noturno ativo (0=nao, 1=sim)
+  00000024            00065         ciclos_sem_pedestre ; Contador de ciclos completos sem RA1
+  00000025            00066         tempo_vermelho_atual; Tempo vermelho a usar no ciclo atual (6 ou 9)
+  00000026            00067         tick_flag           ; Flag de tick de 1 segundo do Timer1
+  00000027            00068         debounce_ra1        ; Contador de debounce do botao RA1
+  00000028            00069         debounce_ra2        ; Contador de debounce do botao RA2
+  00000029            00070         estado_ant_ra1      ; Estado anterior confirmado de RA1
+  0000002A            00071         estado_ant_ra2      ; Estado anterior confirmado de RA2
+  0000002B            00072         botao_ra1_pressionado ; Flag: RA1 foi pressionado e confirmado neste ciclo
+  0000002C            00073         botao_ra2_pressionado ; Flag: RA2 foi pressionado e confirmado
+  0000002D            00074         temp_w              ; Temporario para salvar W na interrupcao
+  0000002E            00075         temp_status         ; Temporario para salvar STATUS na interrupcao
+  0000002F            00076         noturno_pisca_count ; Contador de ticks para piscar LED amarelo (500ms)
+  00000030            00077         noturno_pisca_flag  ; Estado atual do piscar noturno
+                      00078     ENDC
+                      00079 
+                      00080 ; ============================================================
+                      00081 ; VETOR DE RESET
+                      00082 ; ============================================================
+0000                  00083     ORG     0x0000
+0000   2805           00084     GOTO    inicio
+                      00085 
+                      00086 ; ============================================================
+                      00087 ; VETOR DE INTERRUPCAO
+                      00088 ; ============================================================
+0004                  00089     ORG     0x0004
+0004   2848           00090     GOTO    isr
+                      00091 
+                      00092 ; ============================================================
+                      00093 ; ROTINA DE INICIALIZACAO
+                      00094 ; ============================================================
+0005                  00095 inicio
+                      00096     ; Desabilitar comparadores - CMCON no Banco 0
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  3
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+0005   3007           00097     MOVLW   0x07
+0006   009F           00098     MOVWF   CMCON               ; PORTA passa a ser digital
+                      00099 
+                      00100     ; Ir para Banco 1 para configurar TRIS
+0007   1683           00101     BSF     STATUS, RP0         ; Banco 1
+                      00102 
+                      00103     ; Configurar PORTA: RA1 e RA2 como entradas, demais saidas
+0008   3006           00104     MOVLW   b'00000110'         ; RA1=entrada, RA2=entrada
+Message[302]: Register in operand not in bank 0.  Ensure that bank bits are correct.
+0009   0085           00105     MOVWF   TRISA
+                      00106 
+                      00107     ; Configurar PORTB: todos como saida
+Message[302]: Register in operand not in bank 0.  Ensure that bank bits are correct.
+000A   0186           00108     CLRF    TRISB
+                      00109 
+                      00110     ; Voltar ao Banco 0
+000B   1283           00111     BCF     STATUS, RP0         ; Banco 0
+                      00112 
+                      00113     ; Inicializar PORTB (tudo apagado)
+000C   0186           00114     CLRF    PORTB
+                      00115 
+                      00116     ; Inicializar variaveis
+000D   01A0           00117     CLRF    fase_atual
+000E   01A2           00118     CLRF    flag_extensao
+000F   01A3           00119     CLRF    flag_modo_noturno
+0010   01A4           00120     CLRF    ciclos_sem_pedestre
+0011   01A6           00121     CLRF    tick_flag
+0012   01A7           00122     CLRF    debounce_ra1
+0013   01A8           00123     CLRF    debounce_ra2
+0014   01AB           00124     CLRF    botao_ra1_pressionado
+0015   01AC           00125     CLRF    botao_ra2_pressionado
+0016   01AF           00126     CLRF    noturno_pisca_count
+0017   01B0           00127     CLRF    noturno_pisca_flag
+                      00128 
+                      00129     ; Estado anterior dos botoes = 1 (solto = pull-up)
+0018   3001           00130     MOVLW   0x01
+0019   00A9           00131     MOVWF   estado_ant_ra1
+001A   00AA           00132     MOVWF   estado_ant_ra2
+                      00133 
+                      00134     ; Tempo vermelho inicial = 6s
+001B   3006           00135     MOVLW   TEMPO_VERMELHO
+001C   00A5           00136     MOVWF   tempo_vermelho_atual
+                      00137 
+                      00138     ; Configurar Timer1
+001D   2039           00139     CALL    config_timer1
+                      00140 
+                      00141     ; Habilitar interrupcao do Timer1 (PIE1 fica no Banco 1)
+001E   1683           00142     BSF     STATUS, RP0         ; Banco 1
+Message[302]: Register in operand not in bank 0.  Ensure that bank bits are correct.
+001F   140C           00143     BSF     PIE1, TMR1IE        ; Habilita interrupcao Timer1
+0020   1283           00144     BCF     STATUS, RP0         ; Banco 0
+0021   170B           00145     BSF     INTCON, PEIE        ; Habilita interrupcoes de perifericos
+0022   178B           00146     BSF     INTCON, GIE         ; Habilita interrupcao global
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  4
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00147 
+                      00148     ; Iniciar na fase verde
+0023   2080           00149     CALL    iniciar_fase_verde
+                      00150 
+                      00151 ; ============================================================
+                      00152 ; LOOP PRINCIPAL
+                      00153 ; ============================================================
+0024                  00154 loop_principal
+                      00155     ; Verificar se modo noturno esta ativo
+0024   1823           00156     BTFSC   flag_modo_noturno, 0
+0025   2834           00157     GOTO    loop_noturno
+                      00158 
+                      00159     ; Aguardar tick de 1 segundo (sinalizado pelo ISR)
+0026   1C26           00160     BTFSS   tick_flag, 0
+0027   2824           00161     GOTO    loop_principal      ; Ainda nao houve tick, continua esperando
+                      00162 
+0028   1026           00163     BCF     tick_flag, 0        ; Limpa flag de tick
+                      00164 
+                      00165     ; Ler botoes com debounce por software
+0029   2067           00166     CALL    ler_botoes
+                      00167 
+                      00168     ; Verificar botao RA2 (Reset) - tem prioridade maxima
+002A   182C           00169     BTFSC   botao_ra2_pressionado, 0
+002B   28D2           00170     GOTO    executar_reset
+                      00171 
+                      00172     ; Decrementar contador da fase atual
+002C   03A1           00173     DECF    contador_seg, F
+                      00174 
+                      00175     ; Verificar se o botao RA1 foi pressionado durante verde ou amarelo
+002D   182B           00176     BTFSC   botao_ra1_pressionado, 0
+002E   20BA           00177     CALL    registrar_pedestre
+                      00178 
+                      00179     ; Atualizar display de contagem binaria em RB3:RB7
+002F   20C3           00180     CALL    atualizar_contagem
+                      00181 
+                      00182     ; Verificar se o tempo da fase acabou
+0030   0821           00183     MOVF    contador_seg, W
+0031   1903           00184     BTFSC   STATUS, Z
+0032   2099           00185     CALL    proxima_fase
+                      00186 
+0033   2824           00187     GOTO    loop_principal
+                      00188 
+                      00189 ; ============================================================
+                      00190 ; LOOP DO MODO NOTURNO
+                      00191 ; ============================================================
+0034                  00192 loop_noturno
+                      00193     ; O ISR cuida de piscar RB1 a cada 500ms automaticamente
+                      00194     ; Botoes lidos diretamente sem debounce
+                      00195     ; pra garantir resposta imediata
+                      00196 
+                      00197     ; Verifica RA1 para sair do modo noturno (nivel 0 = pressionado)
+0034   1C85           00198     BTFSS   PORTA, 1
+0035   28E3           00199     GOTO    sair_modo_noturno
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  5
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00200 
+                      00201     ; Verifica RA2 para reset (nivel 0 = pressionado)
+0036   1D05           00202     BTFSS   PORTA, 2
+0037   28D2           00203     GOTO    executar_reset
+                      00204 
+0038   2834           00205     GOTO    loop_noturno
+                      00206 
+                      00207 ; ============================================================
+                      00208 ; SUB-ROTINA: CONFIGURAR TIMER1
+                      00209 ; Periodo = 500ms
+                      00210 ; Timer1, prescaler 1:8, Fosc=4MHz
+                      00211 ; 500ms = 500.000 ciclos / 8 = 62.500
+                      00212 ; Recarga = 65536 - 62500 = 3036 = 0x0BDC
+                      00213 ; ============================================================
+0039                  00214 config_timer1
+0039   1010           00215     BCF     T1CON, TMR1ON       ; Para o Timer1
+003A   300B           00216     MOVLW   TMR1H_RELOAD
+003B   008F           00217     MOVWF   TMR1H
+003C   30DC           00218     MOVLW   TMR1L_RELOAD
+003D   008E           00219     MOVWF   TMR1L
+003E   3031           00220     MOVLW   b'00110001'         ; prescaler 1:8 (bit5-4=11), Timer1 ON (bit0=1)
+003F   0090           00221     MOVWF   T1CON
+0040   0008           00222     RETURN
+                      00223 
+                      00224 ; ============================================================
+                      00225 ; SUB-ROTINA: RECARREGAR TIMER1
+                      00226 ; ============================================================
+0041                  00227 recarregar_timer1
+0041   1010           00228     BCF     T1CON, TMR1ON
+0042   300B           00229     MOVLW   TMR1H_RELOAD
+0043   008F           00230     MOVWF   TMR1H
+0044   30DC           00231     MOVLW   TMR1L_RELOAD
+0045   008E           00232     MOVWF   TMR1L
+0046   1410           00233     BSF     T1CON, TMR1ON
+0047   0008           00234     RETURN
+                      00235 
+                      00236 ; ============================================================
+                      00237 ; ROTINA DE INTERRUPCAO (ISR)
+                      00238 ; Chamada a cada overflow do Timer1 (500ms)
+                      00239 ; Modo normal: conta 2 ticks e sinaliza 1 segundo (tick_flag)
+                      00240 ; Modo noturno: alterna RB1 a cada chamada (pisca 500ms)
+                      00241 ; ============================================================
+0048                  00242 isr
+                      00243     ; Salvar contexto
+0048   00AD           00244     MOVWF   temp_w
+0049   0E03           00245     SWAPF   STATUS, W
+004A   00AE           00246     MOVWF   temp_status
+                      00247 
+                      00248     ; Verificar se e interrupcao do Timer1 (PIR1 no Banco 0)
+004B   1C0C           00249     BTFSS   PIR1, TMR1IF
+004C   2862           00250     GOTO    fim_isr_restore2
+                      00251 
+004D   100C           00252     BCF     PIR1, TMR1IF        ; Limpa flag do Timer1
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  6
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00253 
+                      00254     ; Recarregar Timer1 para proximo overflow
+004E   2041           00255     CALL    recarregar_timer1
+                      00256 
+                      00257     ; Verificar modo noturno para piscar LED amarelo
+004F   1823           00258     BTFSC   flag_modo_noturno, 0
+0050   2859           00259     GOTO    isr_noturno
+                      00260 
+                      00261     ; Modo normal: contar 2 ticks de 500ms = 1 segundo
+0051   0AAF           00262     INCF    noturno_pisca_count, F
+0052   082F           00263     MOVF    noturno_pisca_count, W
+0053   3A02           00264     XORLW   0x02                ; Chegou a 2 ticks?
+0054   1D03           00265     BTFSS   STATUS, Z
+0055   2861           00266     GOTO    fim_isr
+                      00267 
+0056   01AF           00268     CLRF    noturno_pisca_count
+0057   1426           00269     BSF     tick_flag, 0        ; Sinaliza 1 segundo completo para o loop principal
+0058   2861           00270     GOTO    fim_isr
+                      00271 
+0059                  00272 isr_noturno
+                      00273     ; Alternar RB1 a cada 500ms
+0059   1C30           00274     BTFSS   noturno_pisca_flag, 0
+005A   285E           00275     GOTO    noturno_liga
+                      00276     ; Apaga RB1
+005B   1086           00277     BCF     PORTB, 1
+005C   1030           00278     BCF     noturno_pisca_flag, 0
+005D   2860           00279     GOTO    noturno_tick
+                      00280 
+005E                  00281 noturno_liga
+                      00282     ; Liga RB1
+005E   1486           00283     BSF     PORTB, 1
+005F   1430           00284     BSF     noturno_pisca_flag, 0
+                      00285 
+0060                  00286 noturno_tick
+                      00287     ; Sinaliza tick para o loop_noturno verificar os botoes
+0060   1426           00288     BSF     tick_flag, 0
+                      00289 
+0061                  00290 fim_isr
+0061   2862           00291     GOTO    fim_isr_restore2
+                      00292 
+0062                  00293 fim_isr_restore2
+                      00294     ; Restaurar contexto
+0062   0E2E           00295     SWAPF   temp_status, W
+0063   0083           00296     MOVWF   STATUS
+0064   0EAD           00297     SWAPF   temp_w, F
+0065   0E2D           00298     SWAPF   temp_w, W
+0066   0009           00299     RETFIE
+                      00300 
+                      00301 ; ============================================================
+                      00302 ; SUB-ROTINA: LER BOTOES
+                      00303 ; Detecta borda de descida (botao acabou de ser pressionado)
+                      00304 ; Ativo em 0 (pull-up). Dispara UMA vez por pressionamento.
+                      00305 ; Logica: botao confirmado quando estado atual = 0 E estado anterior = 1
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  7
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00306 ; ============================================================
+0067                  00307 ler_botoes
+0067   01AB           00308     CLRF    botao_ra1_pressionado
+0068   01AC           00309     CLRF    botao_ra2_pressionado
+                      00310 
+                      00311     ; --- RA1: detecta borda de descida ---
+0069   1885           00312     BTFSC   PORTA, 1            ; RA1 = 0? (pressionado agora)
+006A   2870           00313     GOTO    ra1_solto_agora     ; Nao: vai registrar como solto
+                      00314 
+                      00315     ; RA1 esta pressionado agora (= 0)
+                      00316     ; Verifica se estava solto antes (borda de descida)
+006B   1C29           00317     BTFSS   estado_ant_ra1, 0   ; estado anterior era 1 (solto)?
+006C   2873           00318     GOTO    ra1_ja_estava_preso ; Nao: ja estava pressionado, ignora
+                      00319     ; Era solto e agora pressionou: borda de descida!
+006D   3001           00320     MOVLW   0x01
+006E   00AB           00321     MOVWF   botao_ra1_pressionado
+006F   2873           00322     GOTO    salvar_ra1_zero
+                      00323 
+0070                  00324 ra1_solto_agora
+                      00325     ; RA1 solto: atualiza estado anterior como solto (1)
+0070   3001           00326     MOVLW   0x01
+0071   00A9           00327     MOVWF   estado_ant_ra1
+0072   2874           00328     GOTO    chk_ra2
+                      00329 
+0073                  00330 ra1_ja_estava_preso
+0073                  00331 salvar_ra1_zero
+                      00332     ; RA1 pressionado: atualiza estado anterior como pressionado (0)
+0073   01A9           00333     CLRF    estado_ant_ra1
+                      00334 
+0074                  00335 chk_ra2
+                      00336     ; --- RA2: detecta borda de descida ---
+0074   1905           00337     BTFSC   PORTA, 2            ; RA2 = 0? (pressionado agora)
+0075   287B           00338     GOTO    ra2_solto_agora     ; Nao: vai registrar como solto
+                      00339 
+                      00340     ; RA2 esta pressionado agora (= 0)
+0076   1C2A           00341     BTFSS   estado_ant_ra2, 0   ; estado anterior era 1 (solto)?
+0077   287E           00342     GOTO    ra2_ja_estava_preso ; Nao: ja estava pressionado, ignora
+                      00343     ; Era solto e agora pressionou: borda de descida
+0078   3001           00344     MOVLW   0x01
+0079   00AC           00345     MOVWF   botao_ra2_pressionado
+007A   287E           00346     GOTO    salvar_ra2_zero
+                      00347 
+007B                  00348 ra2_solto_agora
+007B   3001           00349     MOVLW   0x01
+007C   00AA           00350     MOVWF   estado_ant_ra2
+007D   0008           00351     RETURN
+                      00352 
+007E                  00353 ra2_ja_estava_preso
+007E                  00354 salvar_ra2_zero
+007E   01AA           00355     CLRF    estado_ant_ra2
+007F   0008           00356     RETURN
+                      00357 
+                      00358 ; ============================================================
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  8
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00359 ; SUB-ROTINA: INICIAR FASE VERDE
+                      00360 ; Acende RB0, define contador = 9s, limpa flag de extensao
+                      00361 ; ============================================================
+0080                  00362 iniciar_fase_verde
+0080   0186           00363     CLRF    PORTB               ; Apaga todos os LEDs
+0081   1406           00364     BSF     PORTB, 0            ; Acende LED verde (RB0)
+0082   3009           00365     MOVLW   TEMPO_VERDE
+0083   00A1           00366     MOVWF   contador_seg        ; Contador = 9s
+0084   3000           00367     MOVLW   FASE_VERDE
+0085   00A0           00368     MOVWF   fase_atual
+0086   01A2           00369     CLRF    flag_extensao       ; Limpa flag de extensao ao iniciar verde
+0087   20C3           00370     CALL    atualizar_contagem
+0088   0008           00371     RETURN
+                      00372 
+                      00373 ; ============================================================
+                      00374 ; SUB-ROTINA: INICIAR FASE AMARELO
+                      00375 ; Acende RB1, define contador = 3s
+                      00376 ; ============================================================
+0089                  00377 iniciar_fase_amarelo
+0089   0186           00378     CLRF    PORTB               ; Apaga todos os LEDs
+008A   1486           00379     BSF     PORTB, 1            ; Acende LED amarelo (RB1)
+008B   3003           00380     MOVLW   TEMPO_AMARELO
+008C   00A1           00381     MOVWF   contador_seg        ; Contador = 3s
+008D   3001           00382     MOVLW   FASE_AMARELO
+008E   00A0           00383     MOVWF   fase_atual
+008F   20C3           00384     CALL    atualizar_contagem
+0090   0008           00385     RETURN
+                      00386 
+                      00387 ; ============================================================
+                      00388 ; SUB-ROTINA: INICIAR FASE VERMELHO
+                      00389 ; Acende RB2, define contador = tempo_vermelho_atual (6 ou 9s)
+                      00390 ; ============================================================
+0091                  00391 iniciar_fase_vermelho
+0091   0186           00392     CLRF    PORTB               ; Apaga todos os LEDs
+0092   1506           00393     BSF     PORTB, 2            ; Acende LED vermelho (RB2)
+0093   0825           00394     MOVF    tempo_vermelho_atual, W
+0094   00A1           00395     MOVWF   contador_seg        ; Contador = 6s ou 9s
+0095   3002           00396     MOVLW   FASE_VERMELHO
+0096   00A0           00397     MOVWF   fase_atual
+0097   20C3           00398     CALL    atualizar_contagem
+0098   0008           00399     RETURN
+                      00400 
+                      00401 ; ============================================================
+                      00402 ; SUB-ROTINA: PROXIMA FASE
+                      00403 ; Gerencia a transicao entre fases
+                      00404 ; Verde -> Amarelo -> Vermelho -> Verde
+                      00405 ; ============================================================
+0099                  00406 proxima_fase
+                      00407     ; Verifica se esta no verde
+0099   0820           00408     MOVF    fase_atual, W
+009A   3A00           00409     XORLW   FASE_VERDE
+009B   1903           00410     BTFSC   STATUS, Z
+009C   28A2           00411     GOTO    transicao_verde_amarelo
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE  9
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00412 
+                      00413     ; Verifica se esta no amarelo
+009D   0820           00414     MOVF    fase_atual, W
+009E   3A01           00415     XORLW   FASE_AMARELO
+009F   1903           00416     BTFSC   STATUS, Z
+00A0   28A4           00417     GOTO    transicao_amarelo_vermelho
+                      00418 
+                      00419     ; Estava no vermelho -> vai para verde
+00A1   28AC           00420     GOTO    transicao_vermelho_verde
+                      00421 
+00A2                  00422 transicao_verde_amarelo
+00A2   2089           00423     CALL    iniciar_fase_amarelo
+00A3   0008           00424     RETURN
+                      00425 
+00A4                  00426 transicao_amarelo_vermelho
+                      00427     ; Define tempo do vermelho: 9s se extensao pendente, 6s caso contrario
+00A4   3006           00428     MOVLW   TEMPO_VERMELHO
+00A5   00A5           00429     MOVWF   tempo_vermelho_atual
+00A6   1C22           00430     BTFSS   flag_extensao, 0    ; Bit 0 setado = extensao foi solicitada
+00A7   28AA           00431     GOTO    sem_extensao_vermelho
+00A8   3009           00432     MOVLW   TEMPO_VERM_EXT      ; Extensao: vermelho passa de 6 para 9s
+00A9   00A5           00433     MOVWF   tempo_vermelho_atual
+                      00434 
+00AA                  00435 sem_extensao_vermelho
+00AA   2091           00436     CALL    iniciar_fase_vermelho
+00AB   0008           00437     RETURN
+                      00438 
+00AC                  00439 transicao_vermelho_verde
+                      00440     ; Verifica se houve pedestre neste ciclo (Bit 1 do flag_extensao)
+00AC   18A2           00441     BTFSC   flag_extensao, 1
+00AD   28B4           00442     GOTO    ciclo_com_pedestre
+                      00443 
+                      00444     ; Ciclo sem pedestre: incrementa contador
+00AE   0AA4           00445     INCF    ciclos_sem_pedestre, F
+00AF   0824           00446     MOVF    ciclos_sem_pedestre, W
+00B0   3A03           00447     XORLW   CICLOS_NOTURNO      ; Chegou a 3 ciclos sem pedestre?
+00B1   1903           00448     BTFSC   STATUS, Z
+00B2   28DD           00449     GOTO    ativar_modo_noturno
+00B3   28B5           00450     GOTO    reiniciar_verde
+                      00451 
+00B4                  00452 ciclo_com_pedestre
+00B4   01A4           00453     CLRF    ciclos_sem_pedestre ; Houve pedestre: zera contador de ciclos
+                      00454 
+00B5                  00455 reiniciar_verde
+00B5   3006           00456     MOVLW   TEMPO_VERMELHO
+00B6   00A5           00457     MOVWF   tempo_vermelho_atual
+00B7   01A2           00458     CLRF    flag_extensao
+00B8   2080           00459     CALL    iniciar_fase_verde
+00B9   0008           00460     RETURN
+                      00461 
+                      00462 ; ============================================================
+                      00463 ; SUB-ROTINA: REGISTRAR PEDESTRE
+                      00464 ; Chamada quando RA1 e pressionado durante verde ou amarelo
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 10
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+                      00465 ; Reserva extensao de +3s para o proximo vermelho
+                      00466 ; ============================================================
+00BA                  00467 registrar_pedestre
+                      00468     ; Ignorar se extensao ja foi registrada neste ciclo
+00BA   1822           00469     BTFSC   flag_extensao, 0
+00BB   0008           00470     RETURN
+                      00471 
+                      00472     ; Ignorar se estamos na fase vermelha (ja definida no inicio)
+00BC   0820           00473     MOVF    fase_atual, W
+00BD   3A02           00474     XORLW   FASE_VERMELHO
+00BE   1903           00475     BTFSC   STATUS, Z
+00BF   0008           00476     RETURN
+                      00477 
+                      00478     ; Registrar extensao pendente
+00C0   1422           00479     BSF     flag_extensao, 0    ; Bit 0 = extensao solicitada
+00C1   14A2           00480     BSF     flag_extensao, 1    ; Bit 1 = houve pedestre neste ciclo
+00C2   0008           00481     RETURN
+                      00482 
+                      00483 ; ============================================================
+                      00484 ; SUB-ROTINA: ATUALIZAR CONTAGEM BINARIA (RB3:RB7)
+                      00485 ; Exibe o valor de contador_seg em binario nos pinos RB3 a RB7
+                      00486 ; O valor e deslocado 3 bits a esquerda para alinhar em RB3
+                      00487 ; ============================================================
+00C3                  00488 atualizar_contagem
+                      00489     ; Preserva LEDs de fase (RB0:RB2) e limpa bits de contagem (RB3:RB7)
+00C3   0806           00490     MOVF    PORTB, W
+00C4   3907           00491     ANDLW   MASK_LEDS_FASE
+00C5   0086           00492     MOVWF   PORTB
+                      00493 
+                      00494     ; Desloca contador_seg 3 bits a esquerda -> alinha em RB3:RB7
+00C6   0821           00495     MOVF    contador_seg, W
+00C7   00AD           00496     MOVWF   temp_w
+00C8   1003           00497     BCF     STATUS, C
+00C9   0DAD           00498     RLF     temp_w, F           ; Shift left 1
+00CA   1003           00499     BCF     STATUS, C
+00CB   0DAD           00500     RLF     temp_w, F           ; Shift left 2
+00CC   1003           00501     BCF     STATUS, C
+00CD   0DAD           00502     RLF     temp_w, F           ; Shift left 3
+                      00503 
+                      00504     ; Combina com os LEDs de fase ja salvos em PORTB
+00CE   0806           00505     MOVF    PORTB, W
+00CF   042D           00506     IORWF   temp_w, W
+00D0   0086           00507     MOVWF   PORTB
+00D1   0008           00508     RETURN
+                      00509 
+                      00510 ; ============================================================
+                      00511 ; SUB-ROTINA: EXECUTAR RESET (RA2)
+                      00512 ; Reinicia o sistema imediatamente a partir da fase verde
+                      00513 ; Descarta extensoes pendentes e zera todos os contadores
+                      00514 ; ============================================================
+00D2                  00515 executar_reset
+00D2   01A2           00516     CLRF    flag_extensao
+00D3   01A3           00517     CLRF    flag_modo_noturno
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 11
+
+
+LOC  OBJECT CODE     LINE SOURCE TEXT
+  VALUE
+
+00D4   01A4           00518     CLRF    ciclos_sem_pedestre
+00D5   3006           00519     MOVLW   TEMPO_VERMELHO
+00D6   00A5           00520     MOVWF   tempo_vermelho_atual
+00D7   01AB           00521     CLRF    botao_ra1_pressionado
+00D8   01AC           00522     CLRF    botao_ra2_pressionado
+00D9   01AF           00523     CLRF    noturno_pisca_count
+00DA   01B0           00524     CLRF    noturno_pisca_flag
+00DB   2080           00525     CALL    iniciar_fase_verde
+00DC   2824           00526     GOTO    loop_principal
+                      00527 
+                      00528 ; ============================================================
+                      00529 ; SUB-ROTINA: ATIVAR MODO NOTURNO
+                      00530 ; Ativado apos 3 ciclos completos sem pedestre
+                      00531 ; Apenas RB1 pisca a 500ms; demais LEDs ficam apagados
+                      00532 ; ============================================================
+00DD                  00533 ativar_modo_noturno
+00DD   0186           00534     CLRF    PORTB               ; Apaga todos os LEDs
+00DE   1423           00535     BSF     flag_modo_noturno, 0
+00DF   01AF           00536     CLRF    noturno_pisca_count
+00E0   01B0           00537     CLRF    noturno_pisca_flag
+00E1   01A6           00538     CLRF    tick_flag
+00E2   2834           00539     GOTO    loop_noturno
+                      00540 
+                      00541 ; ============================================================
+                      00542 ; SUB-ROTINA: SAIR DO MODO NOTURNO
+                      00543 ; Acionada quando RA1 e pressionado no modo noturno
+                      00544 ; Retorna ao ciclo normal a partir da fase verde
+                      00545 ; Zera o contador de ciclos sem pedestre
+                      00546 ; ============================================================
+00E3                  00547 sair_modo_noturno
+00E3   0186           00548     CLRF    PORTB               ; Apaga todos os LEDs
+00E4   01A3           00549     CLRF    flag_modo_noturno
+00E5   01A4           00550     CLRF    ciclos_sem_pedestre ; Zera contagem de ciclos sem pedestre
+00E6   01A2           00551     CLRF    flag_extensao
+00E7   3006           00552     MOVLW   TEMPO_VERMELHO
+00E8   00A5           00553     MOVWF   tempo_vermelho_atual
+00E9   01AF           00554     CLRF    noturno_pisca_count
+00EA   01B0           00555     CLRF    noturno_pisca_flag
+00EB   01A6           00556     CLRF    tick_flag
+00EC   2080           00557     CALL    iniciar_fase_verde
+00ED   2824           00558     GOTO    loop_principal
+                      00559 
+                      00560 ; ============================================================
+                      00561 ; FIM DO PROGRAMA
+                      00562 ; ============================================================
+                      00563     END
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 12
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+ADDEN                             00000003
+ADEN                              00000003
+BRGH                              00000002
+C                                 00000000
+C1INV                             00000004
+C1OUT                             00000006
+C2INV                             00000005
+C2OUT                             00000007
+CCP1CON                           00000017
+CCP1IE                            00000002
+CCP1IF                            00000002
+CCP1M0                            00000000
+CCP1M1                            00000001
+CCP1M2                            00000002
+CCP1M3                            00000003
+CCP1X                             00000005
+CCP1Y                             00000004
+CCPR1                             00000015
+CCPR1H                            00000016
+CCPR1L                            00000015
+CICLOS_NOTURNO                    00000003
+CIS                               00000003
+CM0                               00000000
+CM1                               00000001
+CM2                               00000002
+CMCON                             0000001F
+CMIE                              00000006
+CMIF                              00000006
+CREN                              00000004
+CSRC                              00000007
+DATA_CP_OFF                       00003FFF
+DATA_CP_ON                        00003EFF
+DC                                00000001
+DEBOUNCE_COUNT                    00000005
+EEADR                             0000009B
+EECON1                            0000009C
+EECON2                            0000009D
+EEDATA                            0000009A
+EEIE                              00000007
+EEIF                              00000007
+F                                 00000001
+FASE_AMARELO                      00000001
+FASE_VERDE                        00000000
+FASE_VERMELHO                     00000002
+FERR                              00000002
+FSR                               00000004
+GIE                               00000007
+INDF                              00000000
+INTCON                            0000000B
+INTE                              00000004
+INTEDG                            00000006
+INTF                              00000001
+IRP                               00000007
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 13
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+LED_AMARELO                       00000002
+LED_VERDE                         00000001
+LED_VERMELHO                      00000004
+MASK_CONTAGEM                     000000F8
+MASK_LEDS_FASE                    00000007
+NOT_BO                            00000000
+NOT_BOD                           00000000
+NOT_BOR                           00000000
+NOT_PD                            00000003
+NOT_POR                           00000001
+NOT_RBPU                          00000007
+NOT_T1SYNC                        00000002
+NOT_TO                            00000004
+OERR                              00000001
+OPTION_REG                        00000081
+OSCF                              00000003
+PCL                               00000002
+PCLATH                            0000000A
+PCON                              0000008E
+PEIE                              00000006
+PIE1                              0000008C
+PIR1                              0000000C
+PORTA                             00000005
+PORTB                             00000006
+PR2                               00000092
+PS0                               00000000
+PS1                               00000001
+PS2                               00000002
+PSA                               00000003
+RA0                               00000000
+RA1                               00000001
+RA2                               00000002
+RA3                               00000003
+RA4                               00000004
+RA5                               00000005
+RA6                               00000006
+RA7                               00000007
+RB0                               00000000
+RB1                               00000001
+RB2                               00000002
+RB3                               00000003
+RB4                               00000004
+RB5                               00000005
+RB6                               00000006
+RB7                               00000007
+RBIE                              00000003
+RBIF                              00000000
+RCIE                              00000005
+RCIF                              00000005
+RCREG                             0000001A
+RCSTA                             00000018
+RD                                00000000
+RP0                               00000005
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 14
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+RP1                               00000006
+RX9                               00000006
+RX9D                              00000000
+SPBRG                             00000099
+SPEN                              00000007
+SREN                              00000005
+STATUS                            00000003
+SYNC                              00000004
+T0CS                              00000005
+T0IE                              00000005
+T0IF                              00000002
+T0SE                              00000004
+T1CKPS0                           00000004
+T1CKPS1                           00000005
+T1CON                             00000010
+T1OSCEN                           00000003
+T2CKPS0                           00000000
+T2CKPS1                           00000001
+T2CON                             00000012
+TEMPO_AMARELO                     00000003
+TEMPO_VERDE                       00000009
+TEMPO_VERMELHO                    00000006
+TEMPO_VERM_EXT                    00000009
+TMR0                              00000001
+TMR0IE                            00000005
+TMR0IF                            00000002
+TMR1                              0000000E
+TMR1CS                            00000001
+TMR1H                             0000000F
+TMR1H_RELOAD                      0000000B
+TMR1IE                            00000000
+TMR1IF                            00000000
+TMR1L                             0000000E
+TMR1L_RELOAD                      000000DC
+TMR1ON                            00000000
+TMR2                              00000011
+TMR2IE                            00000001
+TMR2IF                            00000001
+TMR2ON                            00000002
+TOUTPS0                           00000003
+TOUTPS1                           00000004
+TOUTPS2                           00000005
+TOUTPS3                           00000006
+TRISA                             00000085
+TRISA0                            00000000
+TRISA1                            00000001
+TRISA2                            00000002
+TRISA3                            00000003
+TRISA4                            00000004
+TRISA5                            00000005
+TRISA6                            00000006
+TRISA7                            00000007
+TRISB                             00000086
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 15
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+TRISB0                            00000000
+TRISB1                            00000001
+TRISB2                            00000002
+TRISB3                            00000003
+TRISB4                            00000004
+TRISB5                            00000005
+TRISB6                            00000006
+TRISB7                            00000007
+TRMT                              00000001
+TX9                               00000006
+TX9D                              00000000
+TXEN                              00000005
+TXIE                              00000004
+TXIF                              00000004
+TXREG                             00000019
+TXSTA                             00000098
+VR0                               00000000
+VR1                               00000001
+VR2                               00000002
+VR3                               00000003
+VRCON                             0000009F
+VREN                              00000007
+VROE                              00000006
+VRR                               00000005
+W                                 00000000
+WR                                00000001
+WREN                              00000002
+WRERR                             00000003
+Z                                 00000002
+_BODEN_OFF                        00003FBF
+_BODEN_ON                         00003FFF
+_BOREN_OFF                        00003FBF
+_BOREN_ON                         00003FFF
+_CONFIG                           00002007
+_CPD_OFF                          00003FFF
+_CPD_ON                           00003EFF
+_CP_OFF                           00003FFF
+_CP_ON                            00001FFF
+_DEVID1                           00002006
+_ER_OSC_CLKOUT                    00003FFF
+_ER_OSC_NOCLKOUT                  00003FFE
+_EXTCLK_OSC                       00003FEF
+_FOSC_ECIO                        00003FEF
+_FOSC_EXTRCCLK                    00003FFF
+_FOSC_EXTRCIO                     00003FFE
+_FOSC_HS                          00003FEE
+_FOSC_INTOSCCLK                   00003FFD
+_FOSC_INTOSCIO                    00003FFC
+_FOSC_LP                          00003FEC
+_FOSC_XT                          00003FED
+_HS_OSC                           00003FEE
+_IDLOC0                           00002000
+_IDLOC1                           00002001
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 16
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+_IDLOC2                           00002002
+_IDLOC3                           00002003
+_INTOSC_OSC_CLKOUT                00003FFD
+_INTOSC_OSC_NOCLKOUT              00003FFC
+_INTRC_OSC_CLKOUT                 00003FFD
+_INTRC_OSC_NOCLKOUT               00003FFC
+_LP_OSC                           00003FEC
+_LVP_OFF                          00003F7F
+_LVP_ON                           00003FFF
+_MCLRE_OFF                        00003FDF
+_MCLRE_ON                         00003FFF
+_PWRTE_OFF                        00003FFF
+_PWRTE_ON                         00003FF7
+_RC_OSC_CLKOUT                    00003FFF
+_RC_OSC_NOCLKOUT                  00003FFE
+_WDTE_OFF                         00003FFB
+_WDTE_ON                          00003FFF
+_WDT_OFF                          00003FFB
+_WDT_ON                           00003FFF
+_XT_OSC                           00003FED
+__16F628A                         00000001
+__DEBUG                           1
+ativar_modo_noturno               000000DD
+atualizar_contagem                000000C3
+botao_ra1_pressionado             0000002B
+botao_ra2_pressionado             0000002C
+chk_ra2                           00000074
+ciclo_com_pedestre                000000B4
+ciclos_sem_pedestre               00000024
+config_timer1                     00000039
+contador_seg                      00000021
+debounce_ra1                      00000027
+debounce_ra2                      00000028
+estado_ant_ra1                    00000029
+estado_ant_ra2                    0000002A
+executar_reset                    000000D2
+fase_atual                        00000020
+fim_isr                           00000061
+fim_isr_restore2                  00000062
+flag_extensao                     00000022
+flag_modo_noturno                 00000023
+iniciar_fase_amarelo              00000089
+iniciar_fase_verde                00000080
+iniciar_fase_vermelho             00000091
+inicio                            00000005
+isr                               00000048
+isr_noturno                       00000059
+ler_botoes                        00000067
+loop_noturno                      00000034
+loop_principal                    00000024
+noturno_liga                      0000005E
+noturno_pisca_count               0000002F
+noturno_pisca_flag                00000030
+MPASM  5.51           SEMAFORO_PIC16F628A.ASM   4-23-2026  22:25:35         PAGE 17
+
+
+SYMBOL TABLE
+  LABEL                             VALUE 
+
+noturno_tick                      00000060
+proxima_fase                      00000099
+ra1_ja_estava_preso               00000073
+ra1_solto_agora                   00000070
+ra2_ja_estava_preso               0000007E
+ra2_solto_agora                   0000007B
+recarregar_timer1                 00000041
+registrar_pedestre                000000BA
+reiniciar_verde                   000000B5
+sair_modo_noturno                 000000E3
+salvar_ra1_zero                   00000073
+salvar_ra2_zero                   0000007E
+sem_extensao_vermelho             000000AA
+temp_status                       0000002E
+temp_w                            0000002D
+tempo_vermelho_atual              00000025
+tick_flag                         00000026
+transicao_amarelo_vermelho        000000A4
+transicao_verde_amarelo           000000A2
+transicao_vermelho_verde          000000AC
+
+
+MEMORY USAGE MAP ('X' = Used,  '-' = Unused)
+
+0000 : X---XXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX
+0040 : XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX
+0080 : XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX
+00C0 : XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX XXXXXXXXXXXXXX-- ----------------
+2000 : -------X-------- ---------------- ---------------- ----------------
+
+All other memory blocks unused.
+
+Program Memory Words Used:   235
+Program Memory Words Free:  1813
+
+
+Errors   :     0
+Warnings :     0 reported,     0 suppressed
+Messages :     3 reported,     0 suppressed
+
+
